@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>botc — roster export / import</title>
+<meta name="robots" content="noindex">
+<style>
+  :root{
+    --bg:#140d0a; --bg2:#241511; --ink:#f4e7cf; --muted:#b59b78;
+    --gold:#e0b34d; --gold-dim:#7a5f25; --line:#4a2f1d; --token:#2b1a12;
+    --blood:#8e1414; --blood-bright:#c0291f;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; min-height:100vh; padding:1.2rem;
+    background:radial-gradient(120% 120% at 50% 0%, var(--bg2), var(--bg) 70%);
+    color:var(--ink);
+    font-family:"Trebuchet MS","Gill Sans",-apple-system,system-ui,sans-serif;
+  }
+  h1{ color:var(--gold); font-size:1.3rem; margin:0 0 .2rem; }
+  .sub{ color:var(--muted); font-size:.82rem; margin-bottom:1rem; letter-spacing:.03em; }
+  .sub code{ color:var(--gold); }
+  .bar{ display:flex; gap:.5rem; flex-wrap:wrap; margin-bottom:1rem; }
+  .tool{
+    background:var(--token); color:var(--ink); border:1px solid var(--line);
+    border-radius:.6rem; padding:.55rem .8rem; font-size:.95rem; cursor:pointer;
+    font-family:inherit; min-height:44px; display:inline-flex; align-items:center;
+    justify-content:center; text-decoration:none; gap:.3rem;
+  }
+  .tool:active{ background:#3a2418; }
+  .tool.on{ background:var(--gold); color:#1c110b; border-color:var(--gold); font-weight:bold; }
+  .panel{
+    background:#160d08; border:1px solid var(--line); border-radius:.7rem;
+    padding:.9rem; margin-bottom:1rem;
+  }
+  .phead{ color:var(--gold); font-size:.85rem; margin-bottom:.6rem; display:flex; align-items:center; gap:.6rem; }
+  textarea{
+    width:100%; min-height:7rem; resize:vertical; font-size:.74rem;
+    background:#0f0907; color:var(--ink); border:1px solid var(--line);
+    border-radius:.5rem; padding:.5rem; font-family:ui-monospace,Menlo,monospace;
+  }
+  input[type=file]{ color:var(--muted); font-size:.82rem; margin-bottom:.6rem; display:block; }
+  .chk{ display:flex; align-items:center; gap:.5rem; color:var(--muted); font-size:.82rem; margin:.6rem 0; }
+  .row{ display:flex; gap:.5rem; }
+  .mini{
+    background:var(--token); color:var(--ink); border:1px solid var(--line);
+    border-radius:.45rem; padding:.25rem .6rem; font-size:.78rem; cursor:pointer; font-family:inherit;
+  }
+  .status{ border-radius:.5rem; padding:.6rem .8rem; margin-bottom:1rem; font-size:.85rem; }
+  .status.ok{ background:#16240f; border:1px solid #3a5a1d; color:#cfe9b0; }
+  .status.err{ background:#2a0c0c; border:1px solid var(--blood); color:#f0c0bc; }
+  .count{ font-size:1rem; margin:1rem 0 .6rem; }
+  #grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:.9rem; }
+  .ptile{
+    background:var(--token); border:1px solid var(--line); border-radius:.7rem;
+    padding:.7rem .4rem; display:flex; flex-direction:column; align-items:center; gap:.45rem;
+  }
+  .pavatar{
+    width:72px; height:72px; border-radius:50%; border:2px solid var(--gold-dim);
+    background:#160d08 center/cover no-repeat;
+    display:flex; align-items:center; justify-content:center; font-size:1.8rem; color:var(--muted);
+  }
+  .pname{ font-size:.9rem; text-align:center; line-height:1.05; word-break:break-word; }
+  .pid{ font-size:.6rem; color:var(--muted); letter-spacing:.06em; }
+  .seattag{ font-size:.6rem; letter-spacing:.08em; color:var(--gold); }
+  .empty{
+    color:var(--muted); border:1px dashed var(--line); border-radius:.7rem;
+    padding:1.4rem; text-align:center; line-height:1.5;
+  }
+  .ts{ margin-top:1.2rem; color:var(--muted); font-size:.84rem; }
+  .ts b{ color:var(--ink); }
+  details{ margin-top:1.6rem; background:#160d08; border:1px solid var(--line); border-radius:.6rem; padding:.6rem .8rem; }
+  summary{ cursor:pointer; color:var(--gold); font-size:.85rem; }
+  pre{ overflow:auto; font-size:.72rem; color:var(--muted); white-space:pre-wrap; word-break:break-word; }
+</style>
+</head>
+<body>
+<!--
+  botc roster export / import + read-only viewer. Reads/writes the botc
+  localStorage on whatever origin it is loaded from, so it works on the legacy
+  http://justinholmgren.com origin, https://justinholmgren.com, and the
+  https://botc.justinholmgren.com subdomain alike. This is the origin-agnostic
+  path for moving rosters between browsers/devices (an in-page iframe bridge
+  cannot cross the http<->https origin boundary). noindex; safe to leave live.
+-->
+<h1>botc roster</h1>
+<div class="sub">Reading <code id="origin"></code> — export / import / view the profiles stored in <i>this</i> browser on <i>this</i> origin.</div>
+
+<div class="bar">
+  <button id="exportBtn" class="tool">⤓ Export roster</button>
+  <button id="importToggle" class="tool">⤒ Import…</button>
+  <a id="openApp" class="tool" href="https://botc.justinholmgren.com/">Open botc →</a>
+</div>
+
+<div id="status" class="status" hidden></div>
+
+<div id="exportPanel" class="panel" hidden>
+  <div class="phead">Exported JSON <button id="copyExport" class="mini">Copy</button></div>
+  <textarea id="exportArea" readonly></textarea>
+  <div class="sub" style="margin:.5rem 0 0">A file download also started. To move between browsers without a file, copy this text and paste it into <b>Import</b> on the other browser.</div>
+</div>
+
+<div id="importPanel" class="panel" hidden>
+  <div class="phead">Import a roster</div>
+  <input type="file" id="fileInput" accept="application/json,.json">
+  <textarea id="pasteArea" placeholder="…or paste exported JSON here"></textarea>
+  <label class="chk"><input type="checkbox" id="alsoBoard"> also restore the saved game board (town square)</label>
+  <div class="row"><button id="importBtn" class="tool on">Import roster</button></div>
+</div>
+
+<div id="out"></div>
+
+<script>
+(function(){
+  "use strict";
+  var KEY="botc-townsquare-v1", PKEY="botc-profiles-v1";
+  var $=function(id){ return document.getElementById(id); };
+  $("origin").textContent=location.origin;
+
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+  function readProfiles(){
+    try{ var a=JSON.parse(localStorage.getItem(PKEY)); if(Array.isArray(a)) return a; }catch(e){}
+    return [];
+  }
+  function readState(){
+    try{ return JSON.parse(localStorage.getItem(KEY)); }catch(e){ return null; }
+  }
+  function status(msg, kind){
+    var el=$("status"); el.textContent=msg; el.className="status "+(kind||"ok"); el.hidden=false;
+  }
+
+  /* ---- view ---- */
+  function renderAll(){
+    var profiles=readProfiles(), state=readState();
+    var seatOf={};
+    if(state && Array.isArray(state.players)){
+      state.players.forEach(function(p,i){ if(p&&p.profileId) seatOf[p.profileId]=i+1; });
+    }
+    var html='<div class="count">'+profiles.length+' profile'+(profiles.length===1?"":"s")+' saved</div>';
+    if(profiles.length){
+      html+='<div id="grid">';
+      profiles.forEach(function(pr){
+        var av = pr && pr.photo
+          ? '<div class="pavatar" style="background-image:url(&quot;'+esc(pr.photo)+'&quot;)"></div>'
+          : '<div class="pavatar">👤</div>';
+        var seat = seatOf[pr&&pr.id] ? '<div class="seattag">SEAT '+seatOf[pr.id]+'</div>' : '';
+        html+='<div class="ptile">'+av+
+              '<div class="pname">'+esc((pr&&pr.name)||"(unnamed)")+'</div>'+
+              '<div class="pid">'+esc((pr&&pr.id)||"")+'</div>'+seat+'</div>';
+      });
+      html+='</div>';
+    } else {
+      html+='<div class="empty">No saved profiles found on this origin.<br>'+
+            'If you created profiles on a different browser, device, or origin '+
+            '(e.g. <code>http://</code> vs <code>https://</code>), they live there — not here. '+
+            'Open this page on that origin and use <b>Export</b>.</div>';
+    }
+    if(state){
+      var seats=(state.players||[]).length;
+      var alive=(state.players||[]).filter(function(p){return p&&p.state===0;}).length;
+      html+='<div class="ts">Town square saved: <b>Day '+esc(state.day)+'</b>, '+seats+' seats, '+alive+' alive.</div>';
+    }
+    html+='<details><summary>Raw localStorage JSON</summary><pre>'+
+          esc(PKEY)+' =\n'+esc(localStorage.getItem(PKEY)==null?"(null)":localStorage.getItem(PKEY))+'\n\n'+
+          esc(KEY)+' =\n'+esc(localStorage.getItem(KEY)==null?"(null)":localStorage.getItem(KEY))+'</pre></details>';
+    $("out").innerHTML=html;
+  }
+
+  /* ---- export ---- */
+  function buildExport(){
+    return { app:"botc", type:"roster", v:1, exportedFrom:location.origin,
+             profiles:readProfiles(), townsquare:readState() };
+  }
+  $("exportBtn").addEventListener("click", function(){
+    var profiles=readProfiles();
+    var text=JSON.stringify(buildExport(), null, 2);
+    $("exportArea").value=text;
+    $("exportPanel").hidden=false;
+    $("importPanel").hidden=true;
+    // trigger a file download
+    try{
+      var blob=new Blob([text], {type:"application/json"});
+      var url=URL.createObjectURL(blob);
+      var a=document.createElement("a");
+      a.href=url; a.download="botc-roster.json";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+    }catch(e){}
+    status("Exported "+profiles.length+" profile"+(profiles.length===1?"":"s")+
+           ". File saved as botc-roster.json (or copy the text below).", "ok");
+  });
+  $("copyExport").addEventListener("click", function(){
+    var ta=$("exportArea"), btn=this;
+    function ok(){ var o=btn.textContent; btn.textContent="Copied ✓"; setTimeout(function(){btn.textContent=o;},1200); }
+    function fallback(){
+      ta.focus(); ta.select();
+      try{ document.execCommand("copy"); ok(); }catch(e){ alert("Select all and press Ctrl/Cmd+C to copy."); }
+    }
+    if(navigator.clipboard && window.isSecureContext){
+      navigator.clipboard.writeText(ta.value).then(ok, fallback);
+    }else{ fallback(); }   // navigator.clipboard is unavailable on http (insecure context)
+  });
+
+  /* ---- import ---- */
+  $("importToggle").addEventListener("click", function(){
+    $("importPanel").hidden=!$("importPanel").hidden;
+    $("exportPanel").hidden=true;
+  });
+  $("fileInput").addEventListener("change", function(){
+    var f=this.files && this.files[0]; if(!f) return;
+    var r=new FileReader();
+    r.onload=function(){ $("pasteArea").value=String(r.result); };
+    r.readAsText(f);
+  });
+  $("importBtn").addEventListener("click", function(){
+    var raw=$("pasteArea").value.trim();
+    if(!raw){ status("Paste exported JSON or choose a file first.", "err"); return; }
+    var obj;
+    try{ obj=JSON.parse(raw); }catch(e){ status("That isn't valid JSON.", "err"); return; }
+    if(!obj || obj.app!=="botc" || !Array.isArray(obj.profiles)){
+      status("That JSON isn't a botc roster export.", "err"); return;
+    }
+    var existing=readProfiles(), byId={};
+    existing.forEach(function(p){ if(p&&p.id) byId[p.id]=p; });
+    var added=0, updated=0;
+    obj.profiles.forEach(function(p){
+      if(!p || typeof p!=="object" || !p.id) return;
+      if(byId[p.id]){
+        var t=byId[p.id]; t.name=p.name;
+        if(p.photo) t.photo=p.photo; else delete t.photo;
+        updated++;
+      }else{
+        var np={ id:p.id, name:p.name };
+        if(p.photo) np.photo=p.photo;
+        existing.push(np); byId[p.id]=np; added++;
+      }
+    });
+    try{
+      localStorage.setItem(PKEY, JSON.stringify(existing));
+      if($("alsoBoard").checked && obj.townsquare){
+        localStorage.setItem(KEY, JSON.stringify(obj.townsquare));
+      }
+    }catch(e){ status("Could not write to storage: "+e, "err"); return; }
+    renderAll();
+    var board=($("alsoBoard").checked && obj.townsquare) ? " Game board restored." : "";
+    status("Imported "+added+" new, updated "+updated+". "+existing.length+" total."+board+
+           " Open botc to use them.", "ok");
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
